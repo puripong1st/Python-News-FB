@@ -1,0 +1,84 @@
+"""
+scraper/scheduler.py — APScheduler job runner + health monitor
+"""
+import asyncio
+import time
+from datetime import datetime
+from loguru import logger
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+from config.settings import load_config
+from data.store import log_health, get_last_health
+from scraper.fb_scraper import run_scrape_job
+from webhook.sender import dispatch_posts
+
+_scheduler: AsyncIOScheduler = None
+_last_run_ts: float = 0
+
+
+async def _job():
+    global _last_run_ts
+    logger.info("⏰ Scheduled scrape started at {}", datetime.now().strftime("%H:%M:%S"))
+    cfg = load_config()
+    try:
+        posts = await run_scrape_job(cfg)
+        if posts:
+            await dispatch_posts(posts, cfg)
+        _last_run_ts = time.time()
+        log_health("ok", f"Job finished — {len(posts)} new posts")
+    except Exception as e:
+        logger.error("Scheduled job error: {}", e)
+        log_health("error", str(e))
+
+
+async def _health_watcher():
+    """Alert if last successful run is too old."""
+    cfg = load_config()
+    if not cfg["health_check"]["enabled"]:
+        return
+    threshold = cfg["health_check"]["alert_after_minutes"] * 60
+    last = get_last_health()
+    age = time.time() - last.get("ts", 0)
+    if age > threshold and last.get("status") != "ok":
+        msg = f"⚠️ FB Scraper health warning: last OK run was {int(age/60)} minutes ago"
+        logger.warning(msg)
+        # Send alert via Telegram if configured
+        wh = cfg.get("webhook", {})
+        if wh.get("telegram_bot_token") and wh.get("telegram_chat_id"):
+            import httpx
+            url = f"https://api.telegram.org/bot{wh['telegram_bot_token']}/sendMessage"
+            async with httpx.AsyncClient(timeout=10) as client:
+                await client.post(url, json={"chat_id": wh["telegram_chat_id"], "text": msg})
+
+
+def start_scheduler():
+    global _scheduler
+    cfg = load_config()
+    interval = cfg.get("check_interval_minutes", 30)
+
+    _scheduler = AsyncIOScheduler()
+    _scheduler.add_job(_job, "interval", minutes=interval, id="scrape_job", max_instances=1)
+    _scheduler.add_job(_health_watcher, "interval", minutes=15, id="health_job")
+    _scheduler.start()
+    logger.info("Scheduler started — interval={}min", interval)
+    return _scheduler
+
+
+def stop_scheduler():
+    global _scheduler
+    if _scheduler and _scheduler.running:
+        _scheduler.shutdown(wait=False)
+        logger.info("Scheduler stopped")
+
+
+async def run_now() -> dict:
+    """Trigger an immediate scrape (called from API)."""
+    cfg = load_config()
+    try:
+        posts = await run_scrape_job(cfg)
+        if posts:
+            await dispatch_posts(posts, cfg)
+        return {"status": "ok", "new_posts": len(posts)}
+    except Exception as e:
+        logger.error("run_now error: {}", e)
+        return {"status": "error", "message": str(e)}

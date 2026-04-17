@@ -1,0 +1,48 @@
+{
+  "pages": [
+    "https://www.facebook.com/mononewsth",
+    "https://www.facebook.com/MorningNewsTV3",
+    "https://www.facebook.com/NationOnline",
+    "https://www.facebook.com/Posttoday"
+  ],
+  "keywords": [
+    "เพื่อไทย",
+    "แพทองธาร",
+    "ทักษิณ",
+    "เศรษฐา",
+    "พรรคเพื่อไทย",
+    "วันนอร์",
+    "อนุทิน",
+    "นายก",
+    "จุลพันธ์",
+    "#ข่าวการเมือง",
+    "#เพื่อไทย"
+  ],
+  "scroll_pages": 10,
+  "max_posts_per_page": 0,
+  "scroll_delay_min": 2.5,
+  "scroll_delay_max": 6.0,
+  "headless": true,
+  "post_age_limit_hours": 24,
+  "respect_age_limit": false,
+  "check_interval_minutes": 30,
+  "concurrent_pages": 4,
+  "webhook": {
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "discord_webhook_url": "https://discord.com/api/webhooks/1494583700346769438/XhcjLdyVpYF9WurCs5NUN9nlf3__Is49_v9HJZ1BYmuXW0CGbf_Soik5rJjJasdxQdw1"
+  },
+  "facebook": {
+    "email": "sssgao123@gmail.com",
+    "password": "zazoza7890"
+  },
+  "retry": {
+    "max_retries": 3,
+    "backoff_seconds": 60
+  },
+  "health_check": {
+    "enabled": true,
+    "alert_after_minutes": 90
+  },
+  "extra_scroll_rounds": 200
+}

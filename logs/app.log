@@ -1,0 +1,17 @@
+2026-04-17 17:16:08.553 | INFO     | data.store:init_db:51 - Database initialised at C:\Users\Admin\Desktop\fb_news_scraper\data\news.db
+2026-04-17 17:16:08.560 | INFO     | scraper.scheduler:start_scheduler:63 - Scheduler started — interval=30min
+2026-04-17 17:16:08.561 | INFO     | web.app:startup:26 - App started
+2026-04-17 17:16:37.977 | INFO     | scraper.scheduler:stop_scheduler:71 - Scheduler stopped
+2026-04-17 17:16:37.978 | INFO     | scraper.scheduler:start_scheduler:63 - Scheduler started — interval=30min
+2026-04-17 17:16:39.974 | INFO     | scraper.scheduler:stop_scheduler:71 - Scheduler stopped
+2026-04-17 17:16:39.975 | INFO     | scraper.scheduler:start_scheduler:63 - Scheduler started — interval=30min
+2026-04-17 17:16:55.504 | INFO     | scraper.fb_scraper:scrape_page_sync:279 - Navigating to https://www.facebook.com/mononewsth
+2026-04-17 17:16:58.248 | INFO     | scraper.fb_scraper:scrape_page_sync:279 - Navigating to https://www.facebook.com/MorningNewsTV3
+2026-04-17 17:17:42.722 | INFO     | scraper.fb_scraper:scrape_page_sync:306 - [MorningNewsTV3] Found 4 post elements (initial)
+2026-04-17 17:17:49.377 | INFO     | scraper.fb_scraper:scrape_page_sync:306 - [mononewsth] Found 4 post elements (initial)
+2026-04-17 17:17:51.624 | INFO     | scraper.fb_scraper:scrape_page_sync:279 - Navigating to https://www.facebook.com/Posttoday
+2026-04-17 17:17:52.615 | INFO     | scraper.fb_scraper:scrape_page_sync:279 - Navigating to https://www.facebook.com/NationOnline
+2026-04-17 17:18:41.715 | INFO     | scraper.fb_scraper:scrape_page_sync:306 - [NationOnline] Found 3 post elements (initial)
+2026-04-17 17:18:43.765 | INFO     | scraper.fb_scraper:scrape_page_sync:306 - [Posttoday] Found 3 post elements (initial)
+2026-04-17 17:18:52.945 | INFO     | scraper.fb_scraper:run_scrape_job:545 - Scrape job complete — 0 new posts total
+2026-04-17 17:19:09.671 | INFO     | scraper.scheduler:stop_scheduler:71 - Scheduler stopped
