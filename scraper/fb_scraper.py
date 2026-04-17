@@ -307,6 +307,7 @@ def scrape_page_sync(
 
             def _process_elements(elems):
                 new_found = 0
+                hit_age_limit = False
                 for elem in elems:
                     try:
                         # Expand collapsed content ("ดูเพิ่มเติม" / "See more") inside the post
@@ -353,6 +354,7 @@ def scrape_page_sync(
                             pass
                         if respect_age and not _within_age_limit(time_str, age_limit_hours):
                             logger.debug("Post skipped — older than age limit: {}", time_str)
+                            hit_age_limit = True
                             continue
 
                         # Also collect anchor texts, image alts and aria-labels to improve matching
@@ -414,7 +416,7 @@ def scrape_page_sync(
                         logger.debug("Post parse error: {}", e)
                         continue
 
-                return new_found
+                return new_found, hit_age_limit
 
             def _scrape_mbasic(driver, page_url, keywords, max_needed):
                 """Fallback: load mbasic.facebook.com version of the page and parse simpler HTML for posts."""
@@ -473,18 +475,18 @@ def scrape_page_sync(
                     return 0
 
             # process initial batch and track new found
-            last_new = _process_elements(post_elements)
+            last_new, hit_age_limit = _process_elements(post_elements)
 
             # If not enough posts, perform extra scroll passes until no new matches
             max_per_page_effective = max_per_page if max_per_page and max_per_page > 0 else 1000
             max_extra_scrolls = cfg.get("extra_scroll_rounds", 10)
             scroll_round = 0
-            while len(results) < max_per_page_effective and scroll_round < max_extra_scrolls and last_new > 0:
+            while len(results) < max_per_page_effective and scroll_round < max_extra_scrolls and not hit_age_limit:
                 scroll_round += 1
                 _human_scroll(driver, 2, delay_min, delay_max)
                 new_elems = _gather_elements()
                 logger.debug("After extra scroll {} found {} elements", scroll_round, len(new_elems))
-                last_new = _process_elements(new_elems)
+                last_new, hit_age_limit = _process_elements(new_elems)
 
             if driver:
                 try:
@@ -544,4 +546,3 @@ async def run_scrape_job(cfg: Optional[dict] = None) -> list[dict]:
 
     logger.info("Scrape job complete — {} new posts total", len(all_posts))
     return all_posts
-
