@@ -121,8 +121,17 @@ function showToast(msg, ok=true){{
   t.style.display='block'; setTimeout(()=>t.style.display='none',3000);
 }}
 document.body.addEventListener('htmx:afterRequest', e=>{{
+  // ป้องกันไม่ให้ Toast แจ้งเตือนเวลาโหลด Log ตลอดเวลา
+  if(e.detail.elt.getAttribute('hx-get') === '/partials/logs') return; 
   if(e.detail.successful) showToast('✓ บันทึกสำเร็จ');
   else showToast('✗ เกิดข้อผิดพลาด', false);
+}});
+// เลื่อนหน้าจอ Log ลงบรรทัดล่างสุดอัตโนมัติ
+document.body.addEventListener('htmx:afterSettle', e => {{
+  if(e.detail.target.id === 'log-view') {{
+    const view = document.getElementById('log-view');
+    view.scrollTop = view.scrollHeight;
+  }}
 }});
 </script>
 </body></html>"""
@@ -185,11 +194,22 @@ async def dashboard():
         <div style="margin-top:20px;display:flex;gap:10px">
           <button class="btn btn-primary"
             hx-post="/api/run-now" hx-swap="none"
-            onclick="this.textContent='กำลังรัน...';this.disabled=true;setTimeout(()=>{{this.textContent='▶ รันทันที';this.disabled=false}},8000)">
+            onclick="document.getElementById('cmd-box').style.display='block'; this.textContent='กำลังรัน...';this.disabled=true;setTimeout(()=>{{this.textContent='▶ รันทันที';this.disabled=false}},8000)">
             ▶ รันทันที
           </button>
           <a href="/config-ui" class="btn btn-success">⚙️ แก้ไข Config</a>
         </div>
+      </div>
+    </div>
+
+    <div id="cmd-box" class="card" style="display:none; margin-top:20px; background:#050505; border:1px solid #333;">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #333; padding-bottom:10px; margin-bottom:10px;">
+        <h3 style="margin:0; color:#00c9a7; font-family:monospace; letter-spacing:1px;">>_ Terminal</h3>
+        <button onclick="document.getElementById('cmd-box').style.display='none'" style="background:transparent; border:none; color:var(--danger); cursor:pointer; font-weight:bold; font-size:12px;">✖ ปิด</button>
+      </div>
+      <div id="log-view" style="height:350px; overflow-y:auto; font-family:monospace; font-size:12px; color:#e8edf5; line-height:1.5;"
+           hx-get="/partials/logs" hx-trigger="every 1.5s" hx-swap="innerHTML">
+        กำลังโหลด Log...
       </div>
     </div>
 
@@ -396,3 +416,32 @@ async def api_stats():
 async def api_health():
     h = get_last_health()
     return JSONResponse({**h, "ts_human": _ts(h.get("ts", 0))})
+
+@app.get("/partials/logs", response_class=HTMLResponse)
+async def get_logs():
+    log_path = Path("logs/app.log")
+    if not log_path.exists():
+        return "<div style='color:var(--muted);'>กำลังรอการสร้างไฟล์ Log...</div>"
+    try:
+        with open(log_path, "r", encoding="utf-8") as f:
+            # ดึงข้อมูล 50 บรรทัดล่าสุด (เพิ่มลดได้ตามต้องการ)
+            lines = f.readlines()[-50:]
+        
+        # จัดรูปแบบสีให้ดูง่ายเหมือนใน CMD จริง
+        html_lines = []
+        for line in lines:
+            line_html = line.strip()
+            if "SUCCESS" in line:
+                line_html = f"<span style='color:var(--ok)'>{line_html}</span>"
+            elif "ERROR" in line:
+                line_html = f"<span style='color:var(--danger)'>{line_html}</span>"
+            elif "WARNING" in line:
+                line_html = f"<span style='color:#f59e0b'>{line_html}</span>"
+            elif "DEBUG" in line:
+                line_html = f"<span style='color:var(--muted)'>{line_html}</span>"
+            
+            html_lines.append(f"<div>{line_html}</div>")
+            
+        return "".join(html_lines)
+    except Exception as e:
+        return f"<div style='color:var(--danger);'>ไม่สามารถอ่าน Log ได้: {e}</div>"
