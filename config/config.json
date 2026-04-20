@@ -22,7 +22,7 @@
     "บรรยิน",
     "#ราคาทอง"
   ],
-  "scroll_pages": 10,
+  "scroll_pages": 30,
   "max_posts_per_page": 0,
   "scroll_delay_min": 2.5,
   "scroll_delay_max": 6.0,
@@ -30,7 +30,7 @@
   "post_age_limit_hours": 24,
   "respect_age_limit": false,
   "check_interval_minutes": 30,
-  "concurrent_pages": 4,
+  "concurrent_pages": 1,
   "webhook": {
     "telegram_bot_token": "",
     "telegram_chat_id": "",

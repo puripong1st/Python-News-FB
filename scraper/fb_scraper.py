@@ -51,21 +51,17 @@ COOKIES_PATH = Path("data/fb_cookies.json")
 def _make_post_id(page_url: str, text: str, post_url: str = "") -> str:
     """สร้าง Unique ID สำหรับโพสต์ ป้องกันการดึงข่าวซ้ำ"""
     if post_url:
-        from urllib.parse import urlparse, parse_qs
-        parsed = urlparse(post_url)
-        # เก็บแค่ path หลัก หรือ query ที่จำเป็น
-        if "story_fbid" in parsed.query:
-            qs = parse_qs(parsed.query)
-            fbid = qs.get("story_fbid", [""])[0]
-            clean_url = f"{parsed.path}?story_fbid={fbid}"
-        else:
-            clean_url = parsed.path.rstrip("/")
+        import re
+        # ตัดเฉพาะพารามิเตอร์ติดตามตัวที่ FB ชอบเปลี่ยนบ่อยๆ ทิ้ง แต่เก็บ ID ข่าวไว้
+        clean_url = re.sub(r'(&|\?)(__cft__|__tn__|eav|paipv|mibextid)=[^&]*', '', post_url)
+        clean_url = clean_url.rstrip("?&/")
         raw = f"URL::{clean_url}"
     else:
-        # กรณีหา URL ไม่เจอ ให้ใช้ข้อความตัดช่องว่าง
+        # กรณีหา URL ไม่เจอ ให้ใช้ข้อความตัดช่องว่าง 150 ตัวแรก
         clean_text = re.sub(r'\s+', '', text[:150])
         raw = f"{page_url}::{clean_text}"
         
+    import hashlib
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
@@ -81,24 +77,31 @@ def _human_scroll(driver, pages: int, delay_min: float, delay_max: float):
 
 
 def _keyword_match(text: str, keywords: list) -> list:
-    def _norm(s: str) -> str:
-        try:
-            s = s or ""
-            s = unicodedata.normalize('NFKD', s)
-            s = ''.join(ch for ch in s if not unicodedata.combining(ch))
-            s = s.lower()
-            s = re.sub(r'[^0-9a-zA-Zก-๙#]+', ' ', s)
-            return s
-        except Exception:
-            return (s or "").lower()
-
-    text_norm = _norm(text)
+    # 1. ลบช่องว่างล่องหน (Zero-width space) ที่ Facebook มักจะใส่คั่นระหว่างคำ
+    clean_text = text or ""
+    invisible_chars = ['\u200b', '\u200c', '\u200d', '\ufeff', '\u202a', '\u202c', '\u202d']
+    for char in invisible_chars:
+        clean_text = clean_text.replace(char, '')
+    
+    # 2. ปรับเป็นตัวเล็กให้หมดเพื่อเทียบง่าย (ภาษาไทยไม่มีผล แต่มีผลกับ Eng)
+    clean_text = clean_text.lower()
     matched = []
+    
     for kw in keywords:
-        kl = _norm(kw)
-        if kl and kl in text_norm:
+        if not kw: continue
+        kw_lower = kw.lower()
+        
+        # กรณีที่ 1: หาคำเจอตรงๆ ตามที่ตั้งไว้
+        if kw_lower in clean_text:
             matched.append(kw)
-    return matched
+        # กรณีที่ 2: ถ้าตั้ง keyword มี # (เช่น #ราคาทอง) แต่ในข่าวเขียนแค่ "ราคาทอง" (ไม่มี #) ก็ให้ดึงมาด้วย
+        elif kw_lower.startswith('#'):
+            kw_no_hash = kw_lower[1:]
+            if kw_no_hash and kw_no_hash in clean_text:
+                matched.append(kw)
+
+    # คืนค่ากลับไปโดยป้องกันไม่ให้ keyword ซ้ำกัน
+    return list(dict.fromkeys(matched))
 
 
 def _within_age_limit(post_time_str: str, limit_hours: int) -> bool:
@@ -500,17 +503,31 @@ async def run_scrape_job(cfg: Optional[dict] = None) -> list[dict]:
     fb_email = cfg["facebook"]["email"]
     fb_password = cfg["facebook"]["password"]
 
-    loop = asyncio.get_running_loop()
-    tasks = [
-        loop.run_in_executor(None, scrape_page_sync, url, keywords, scroll_pages, delay_min, delay_max, age_limit, fb_email, fb_password)
-        for url in pages
-    ]
+    # ใช้ Semaphore ควบคุมจำนวนหน้าต่าง Chrome ที่เปิดพร้อมกันตาม config
+    concurrent_limit = cfg.get("concurrent_pages", 2)
+    sem = asyncio.Semaphore(concurrent_limit)
+
+    async def _scrape_with_sem(url):
+        async with sem:
+            loop = asyncio.get_running_loop()
+            # หน่วงเวลาสุ่ม 1.0-4.0 วินาทีก่อนเริ่มแต่ละเพจ ป้องกันเบราว์เซอร์แย่งไฟล์ Cookies และกัน FB บล็อก
+            import random
+            await asyncio.sleep(random.uniform(1.0, 4.0))
+            return await loop.run_in_executor(
+                None, scrape_page_sync, url, keywords, scroll_pages, 
+                delay_min, delay_max, age_limit, fb_email, fb_password
+            )
+
+    # สร้าง Task และรันพร้อมจัดคิว
+    tasks = [asyncio.create_task(_scrape_with_sem(url)) for url in pages]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
     all_posts: list[dict] = []
     for r in results:
-        if isinstance(r, list): all_posts.extend(r)
-        else: logger.error("Page scrape exception: {}", r)
+        if isinstance(r, list): 
+            all_posts.extend(r)
+        else: 
+            logger.error("Page scrape exception: {}", r)
 
     logger.info("Scrape job complete — {} new posts total", len(all_posts))
     return all_posts
