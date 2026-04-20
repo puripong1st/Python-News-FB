@@ -22,7 +22,17 @@ from selenium.webdriver.chrome.service import Service
 from webdriver_manager.chrome import ChromeDriverManager
 
 from config.settings import load_config
-from data.store import is_duplicate, save_post, log_health
+from data.store import is_duplicate, is_duplicate_by_url, save_post, log_health
+
+# Lazy import เพื่อเลี่ยง circular import
+def _update_status(page_url: str = None, page_idx: int = 0, total: int = 0, running: bool = False):
+    try:
+        from scraper.scheduler import _current_status
+        _current_status["pages_scraped"] = page_idx
+        _current_status["total_pages"] = total
+        _current_status["running"] = running
+    except Exception:
+        pass
 
 # ─── Pools ──────────────────────────────────────────────────────────────────
 VIEWPORT_POOL = [
@@ -48,25 +58,51 @@ COOKIES_PATH = Path("data/fb_cookies.json")
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
 
+def _normalize_text_for_id(text: str) -> str:
+    """ทำความสะอาด text เพื่อใช้สร้าง post_id ให้สม่ำเสมอ
+
+    ลบเฉพาะ:
+    - Zero-width characters ที่ Facebook ใส่มา
+    - ช่องว่างเกิน (multiple spaces -> single space)
+    - ช่องว่างหัว-ท้าย
+    - ปรับเป็นตัวเล็ก
+
+    ไม่ลบช่องว่างระหว่างคำ เพราะทำให้โพสต์ต่างกันดูเหมือนกัน
+    """
+    if not text:
+        return ""
+
+    # 1. ลบ zero-width characters ที่ Facebook มักใส่มา
+    invisible_chars = ['\u200b', '\u200c', '\u200d', '\ufeff', '\u202a', '\u202c', '\u202d', '\u200e', '\u200f']
+    clean = text
+    for char in invisible_chars:
+        clean = clean.replace(char, '')
+
+    # 2. ลดช่องว่างเกิน (แต่ยังเก็บช่องว่างระหว่างคำ)
+    clean = re.sub(r'\s+', ' ', clean).strip()
+
+    # 3. ปรับเป็นตัวเล็ก
+    clean = clean.lower()
+
+    return clean
+
+
 def _make_post_id(page_url: str, text: str, post_url: str = "") -> str:
-    """สร้าง Unique ID ป้องกันการดึงซ้ำแบบ 100%"""
+    """สร้าง Unique ID ป้องกันการดึงซ้ำแบบ 100%
+
+    IMPORTANT: ใช้ page_url + text เป็นหลัก ไม่ใช้ post_url เพื่อป้องกันปัญหา
+    เมื่อหลายเพจแชร์ลิงก์ข่าวเดียวกัน (เช่น เพจ A และ B แชร์ลิงก์ข่าวจากแหล่งเดียวกัน)
+    ถ้าใช้ post_url จะทำให้ post_id ซ้ำกัน แต่เราต้องการนับเป็นโพสต์แยกกัน per page
+
+    ใช้ text 200 ตัวแรก เพื่อแยกแยะโพสต์ที่ต่างกันได้ดีขึ้น
+    """
     import hashlib
-    import re
-    
-    # ดึงข้อความ 100 ตัวอักษรแรกมาตัดช่องว่างทิ้ง เพื่อใช้ผสมสร้าง ID
-    clean_text = re.sub(r'\s+', '', text[:100])
-    
-    if post_url:
-        # ตัดพารามิเตอร์ขยะของ Facebook ทิ้ง
-        clean_url = re.sub(r'(&|\?)(__cft__|__tn__|eav|paipv|mibextid)=[^&]*', '', post_url)
-        clean_url = clean_url.rstrip("?&/")
-        
-        # **หัวใจสำคัญ:** ผสมทั้ง URL และข้อความเข้าด้วยกัน! 
-        # ต่อให้บอทดึง URL ผิดมาซ้ำกัน แต่ข้อความข่าวต่างกัน ID ก็จะไม่ซ้ำกันแน่นอน
-        raw = f"URL::{clean_url}::TEXT::{clean_text}"
-    else:
-        raw = f"{page_url}::TEXT::{clean_text}"
-        
+
+    # ทำความสะอาด text ก่อนสร้าง ID (ใช้ 200 ตัวอักษรแรก เพื่อความแม่นยำ)
+    clean_text = _normalize_text_for_id(text[:200])
+
+    raw = f"PAGE::{page_url}::TEXT::{clean_text}"
+
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
@@ -82,62 +118,112 @@ def _human_scroll(driver, pages: int, delay_min: float, delay_max: float):
 
 
 def _keyword_match(text: str, keywords: list) -> list:
+    """ตรวจสอบว่า text มี keywords ใดบ้าง
+
+    รองรับ:
+    - ลบ zero-width characters ที่ Facebook ใส่มา
+    - Match แบบ case-insensitive
+    - hashtag โดยไม่มี # ก็ match ได้
+    - คำที่มีช่องว่างล่องหนคั่นกลาง (เช่น "พื่ อไทย" ที่ FB แยกคำ)
+    """
+    if not text:
+        return []
+
     # 1. ลบช่องว่างล่องหน (Zero-width space) ที่ Facebook มักจะใส่คั่นระหว่างคำ
     clean_text = text or ""
     invisible_chars = ['\u200b', '\u200c', '\u200d', '\ufeff', '\u202a', '\u202c', '\u202d']
     for char in invisible_chars:
         clean_text = clean_text.replace(char, '')
-    
-    # 2. ปรับเป็นตัวเล็กให้หมดเพื่อเทียบง่าย (ภาษาไทยไม่มีผล แต่มีผลกับ Eng)
-    clean_text = clean_text.lower()
-    matched = []
-    
-    for kw in keywords:
-        if not kw: continue
-        kw_lower = kw.lower()
-        
-        # กรณีที่ 1: หาคำเจอตรงๆ ตามที่ตั้งไว้
-        if kw_lower in clean_text:
-            matched.append(kw)
-        # กรณีที่ 2: ถ้าตั้ง keyword มี # (เช่น #ราคาทอง) แต่ในข่าวเขียนแค่ "ราคาทอง" (ไม่มี #) ก็ให้ดึงมาด้วย
-        elif kw_lower.startswith('#'):
-            kw_no_hash = kw_lower[1:]
-            if kw_no_hash and kw_no_hash in clean_text:
-                matched.append(kw)
 
-    # คืนค่ากลับไปโดยป้องกันไม่ให้ keyword ซ้ำกัน
+    # 2. ลบช่องว่างปกติทั้งหมด เพื่อจับคำที่อาจถูกแยกด้วยช่องว่าง
+    # เช่น "พื่ อ ไทย" -> "เพื่อไทย"
+    text_no_spaces = re.sub(r'\s+', '', clean_text)
+
+    # 3. ปรับเป็นตัวเล็กให้หมด
+    clean_text = clean_text.lower()
+    text_no_spaces = text_no_spaces.lower()
+
+    matched = []
+
+    for kw in keywords:
+        if not kw:
+            continue
+        kw_clean = kw.strip().lower()
+        kw_no_spaces = re.sub(r'\s+', '', kw_clean)
+
+        # กรณีที่ 1: หาคำเจอตรงๆ (มีช่องว่างปกติ)
+        if kw_clean in clean_text:
+            matched.append(kw.strip())
+        # กรณีที่ 2: หาแบบไม่มีช่องว่าง (จับคำที่ FB แวกด้วยช่องว่างล่องหน)
+        elif kw_no_spaces and kw_no_spaces in text_no_spaces:
+            matched.append(kw.strip())
+        # กรณีที่ 3: ถ้า keyword มี # (เช่น #ราคาทอง) แต่ในข่าวเขียนแค่ "ราคาทอง" (ไม่มี #)
+        elif kw_clean.startswith('#'):
+            kw_no_hash = kw_clean[1:]
+            kw_no_hash_no_spaces = re.sub(r'\s+', '', kw_no_hash)
+            if kw_no_hash_no_spaces and (kw_no_hash_no_spaces in text_no_spaces or kw_no_hash in clean_text):
+                matched.append(kw.strip())
+
+    # คืนค่ากลับไปโดยป้องกันไม่ให้ keyword ซ้ำกัน (preserve order)
     return list(dict.fromkeys(matched))
 
 
 def _within_age_limit(post_time_str: str, limit_hours: int) -> bool:
+    """ตรวจสอบว่าโพสต์อยู่ในระยะเวลาที่กำหนดหรือไม่
+
+    Returns:
+        True = โพสต์อยู่ในระยะที่อนุญาต (ควรดึง)
+        False = โพสต์เก่าเกินไป (ควรข้าม)
+    """
     try:
-        txt = (post_time_str or "").lower()
-        if not txt: return True
-        
-        # ถ้าเป็นโพสต์ใหม่มากๆ
-        if any(x in txt for x in ["เพิ่ง", "just", "นาที", "minute", " m "]): return True
-        
+        txt = (post_time_str or "").lower().strip()
+        if not txt:
+            # ไม่มีข้อมูลเวลา = ให้ผ่านไว้ก่อน
+            return True
+
+        # โพสต์ใหม่มากๆ
+        if any(x in txt for x in ["เพิ่ง", "just", "นาที", "minute", " m "]):
+            return True
+
         # ตรวจสอบชั่วโมง (รองรับ "ชม." และ "ชั่วโมง")
         if any(x in txt for x in ["ชั่วโมง", "ชม.", "hour", " h "]):
-            import re
             m = re.search(r"(\d+)", txt)
-            if m: return int(m.group(1)) <= limit_hours
-            return True
-            
+            if m:
+                hours = int(m.group(1))
+                return hours <= limit_hours
+            return True  # ไม่เจอตัวเลข = ให้ผ่าน
+
         # ตรวจสอบวัน
         if any(x in txt for x in ["วัน", "day", " d "]):
-            import re
             m = re.search(r"(\d+)", txt)
-            if m: return int(m.group(1)) * 24 <= limit_hours
+            if m:
+                days = int(m.group(1))
+                # อนุญาตให้เท่ากับ limit_hours พอดี (เช่น 24 ชม. = 1 วัน)
+                return days * 24 <= limit_hours
+            # ไม่เจอตัวเลข อาจเป็น "วันนี้" หรือ "เมื่อวาน"
+            if "วันนี้" in txt or "today" in txt:
+                return True
+            if "เมื่อวาน" in txt or "yesterday" in txt:
+                return 24 <= limit_hours
+            # ถ้าเขียนแค่ "วัน..." โดยไม่มีตัวเลข = ให้ผ่านไว้ก่อน
+            return True
+
+        # ตรวจสอบสัปดาห์
+        if any(x in txt for x in ["สัปดาห์", "week", " อาทิตย์ "]):
+            m = re.search(r"(\d+)", txt)
+            if m:
+                weeks = int(m.group(1))
+                return weeks * 7 * 24 <= limit_hours
+
+        # ตรวจสอบเดือน (โพสต์เก่าแน่นอน ถ้า limit เป็นชั่วโมง)
+        if any(x in txt for x in ["เดือน", "month", " ม."]):
             return False
-            
-        # กรณีขึ้นเป็นวันที่ หรือเมื่อวาน ให้ยอมผ่านไปก่อน
-        if "เมื่อวาน" in txt or "yesterday" in txt:
-            return 24 <= limit_hours
-            
-        return True # ถ้าฟอร์แมตแปลกๆ ให้ถือว่าผ่านไว้ก่อน กันพลาด
-    except Exception:
+
+        # ถ้าฟอร์แมตแปลกๆ ไม่รู้จัก = ให้ผ่านไว้ก่อน กันพลาด
         return True
+    except Exception as e:
+        logger.warning("Error parsing time '{}': {}", post_time_str, e)
+        return True  # Fail safe = ให้ผ่าน
 
 
 # ─── Driver factory & login ─────────────────────────────────────────────────
@@ -328,12 +414,14 @@ def scrape_page_sync(
                 return els
 
             post_elements = _gather_elements()
-            logger.info("[{}] Found {} post elements (initial)", page_url.split("/")[-1], len(post_elements))
+            logger.info("[{}] Found {} post elements (initial) - will match {} keywords",
+                       page_url.split("/")[-1], len(post_elements), len(keywords))
+            logger.debug("Keywords to match: {}", keywords)
 
             def _process_elements(elems):
                 new_found = 0
-                hit_age_limit = False  # ปิดระบบตัดจบเพจ ให้มันเลื่อนหาจนกว่าจะสุดโควต้า Scroll
-                
+                hit_age_limit = False
+
                 for elem in elems:
                     try:
                         # 1. กดปุ่ม 'ดูเพิ่มเติม'
@@ -361,47 +449,59 @@ def scrape_page_sync(
 
                         # 2. ดึงข้อความและตัดคอมเมนต์ทิ้ง
                         raw_text = elem.text or ""
-                        text_parts = re.split(r'\n(?:\d+\s*ความคิดเห็น|\d+\s*รายการที่แชร์|ถูกใจ\nแสดงความคิดเห็น|Like\nComment)', raw_text)
-                        text_content = text_parts[0].strip()
-                        text_content = re.split(r'\n(?:ถูกใจ|Like)\n(?:แสดงความคิดเห็น|Comment)\n(?:แชร์|Share|ส่ง|Send)', text_content)[0].strip()
+                        text_content = raw_text.strip()
 
-                        if len(text_content) < 1:
+                        # ลบส่วนที่เป็นคอมเมนต์และ interaction ออก
+                        lines = text_content.split('\n')
+                        content_lines = []
+                        for line in lines:
+                            line_stripped = line.strip()
+                            if re.match(r'^\d+\s*(ความคิดเห็น|comment|share|แชร์|ถูกใจ|like)', line_stripped, re.IGNORECASE):
+                                break
+                            if re.match(r'^(ความคิดเห็น|comment|แสดงความคิดเห็น)', line_stripped, re.IGNORECASE):
+                                break
+                            content_lines.append(line)
+
+                        text_content = '\n'.join(content_lines).strip()
+
+                        if len(text_content) < 5:
                             continue
 
                         # 3. ตรวจสอบเวลา
                         time_str = ""
+                        time_el = None
                         try:
                             time_el = elem.find_element(By.XPATH, ".//abbr|.//*[@data-utime]|.//span[contains(@id, 'jsc_')]")
                             time_str = time_el.text if time_el else ""
                         except Exception:
                             pass
-                            
-                        # ถ้าเป็นโพสต์เก่า ให้แค่ 'ข้าม' โพสต์นี้ไป แต่ไม่หยุดการดึงเพจ
+
                         if respect_age and not _within_age_limit(time_str, age_limit_hours):
+                            logger.debug("Post skipped due to age: {}", time_str[:30] if time_str else "unknown")
                             continue
 
                         # 4. ตรวจสอบ Keyword
                         matched = _keyword_match(text_content, keywords)
                         if not matched:
+                            logger.debug("No keyword match in post ({} chars)", len(text_content))
                             continue
 
+                        logger.info("✓ Matched keywords: {} in post ({} chars)", matched, len(text_content))
+
                         # 5. หาลิงก์โพสต์
-                        # 5. หาลิงก์โพสต์ (ปรับให้ฉลาดขึ้น ไม่หลงไปดึงลิงก์รูปโปรไฟล์เพจ)
                         post_url = ""
-                        try:
-                            # วิธีที่ 1 (แม่นที่สุด): ดึงลิงก์จาก "ตัวเลขเวลา" ของโพสต์โดยตรง
-                            if time_el:
+                        if time_el:
+                            try:
                                 time_a = time_el.find_element(By.XPATH, "ancestor::a[1]")
                                 post_url = time_a.get_attribute("href")
-                        except Exception:
-                            pass
-                            
-                        # วิธีที่ 2 (สำรอง): กวาดหาลิงก์ทั่วไป แต่เอาคำว่า /photos/ ออก ป้องกันดึงรูปโปรไฟล์มาซ้ำกัน
+                            except Exception:
+                                pass
+
                         if not post_url:
                             try:
                                 for a in elem.find_elements(By.TAG_NAME, "a"):
                                     href = a.get_attribute("href") or ""
-                                    if ("/posts/" in href or "/videos/" in href or "story_fbid=" in href 
+                                    if ("/posts/" in href or "/videos/" in href or "story_fbid=" in href
                                         or "/p/" in href or "/reel/" in href or "/watch" in href):
                                         if "comment_id=" not in href and "reply_comment_id=" not in href:
                                             post_url = href
@@ -409,14 +509,19 @@ def scrape_page_sync(
                             except Exception:
                                 pass
 
+                        # 6. สร้าง post_id และตรวจสอบ duplicate (2 ชั้นเท่านั้น)
                         post_id = _make_post_id(page_url, text_content, post_url)
-                        
+
+                        # ชั้นที่ 1: เช็คจาก database ด้วย post_id (กันซ้ำข้าม session)
+                        if is_duplicate(post_id):
+                            logger.debug("Duplicate post_id (database) - skipping")
+                            continue
+
+                        # ชั้นที่ 2: เช็ค seen_ids (ใน session นี้)
                         if post_id in seen_ids:
+                            logger.debug("Duplicate post_id (session) - skipping")
                             continue
                         seen_ids.add(post_id)
-                        
-                        if is_duplicate(post_id):
-                            continue
 
                         post = {
                             "id": post_id,
@@ -428,9 +533,12 @@ def scrape_page_sync(
                         save_post(post_id, page_url, post["post_url"], post["text"], matched)
                         results.append(post)
                         new_found += 1
-                        logger.success("New post found | keywords={} | url={}", matched, post["post_url"])
+                        logger.success("New post #{}/{} | keywords={} | text_preview={} | url={}",
+                                      new_found, max_per_page_effective, matched,
+                                      text_content[:100].replace('\n', ' '), post["post_url"])
 
                     except Exception as e:
+                        logger.debug("Error processing element: {}", e)
                         continue
 
                 return new_found, hit_age_limit
@@ -441,25 +549,31 @@ def scrape_page_sync(
             max_per_page_effective = max_per_page if max_per_page and max_per_page > 0 else 1000
             max_extra_scrolls = cfg.get("extra_scroll_rounds", 10)
             scroll_round = 0
-            
+
             # ระบบป้องกันการค้าง
             no_new_elem_count = 0
             current_elem_count = len(post_elements)
-            
-            # เงื่อนไขลูปเลื่อนจอ
-            # เงื่อนไขลูปเลื่อนจอ
-            while len(results) < max_per_page_effective and scroll_round < max_extra_scrolls and not hit_age_limit:
+            posts_from_last_scroll = 0
+
+            # เงื่อนไขลูปเลื่อนจอ: เลื่อนจนกว่าจะ
+            # 1. ครบโควต้า posts
+            # 2. ครบโควต้า scrolls
+            # 3. ไม่เจอ element ใหม่เลย 5 รอบติด
+            while len(results) < max_per_page_effective and scroll_round < max_extra_scrolls:
                 scroll_round += 1
+                logger.debug("Scroll round {}/{} — current posts={}, elements={}",
+                           scroll_round, max_extra_scrolls, len(results), current_elem_count)
+
                 # เพิ่มเวลาสุ่มให้เลื่อนจอช้าลงนิดนึง FB จะได้โหลดข้อมูลทัน
                 _human_scroll(driver, 2, delay_min + 1.0, delay_max + 2.0)
                 new_elems = _gather_elements()
-                
+
                 # ถ้าเลื่อนแล้วไม่เจอโพสต์ใหม่ ให้ลองรออีก 2 วินาทีแล้วดึงซ้ำ
                 if len(new_elems) <= current_elem_count:
                     time.sleep(2.0)
                     new_elems = _gather_elements()
-                
-                # เปลี่ยนความอดทนจาก 3 เป็น 5 รอบ ถ้า 5 รอบติดกันไม่มีอะไรใหม่ถึงจะยอมแพ้
+
+                # เปลี่ยนความอดทน: ถ้า 5 รอบติดกันไม่มี element ใหม่ถึงจะยอมแพ้
                 if len(new_elems) <= current_elem_count:
                     no_new_elem_count += 1
                     if no_new_elem_count >= 5:
@@ -467,9 +581,16 @@ def scrape_page_sync(
                         break
                 else:
                     no_new_elem_count = 0
-                    
+
                 current_elem_count = len(new_elems)
-                last_new, hit_age_limit = _process_elements(new_elems)
+                prev_results_count = len(results)
+                last_new, _ = _process_elements(new_elems)
+                posts_from_last_scroll = len(results) - prev_results_count
+
+                # Log สรุปผลการ scroll
+                if posts_from_last_scroll > 0:
+                    logger.info("Scroll #{} found {} new post(s) — total={}",
+                               scroll_round, posts_from_last_scroll, len(results))
 
             if driver:
                 try: driver.quit()
@@ -504,31 +625,28 @@ async def run_scrape_job(cfg: Optional[dict] = None) -> list[dict]:
     fb_email = cfg["facebook"]["email"]
     fb_password = cfg["facebook"]["password"]
 
-    # ใช้ Semaphore ควบคุมจำนวนหน้าต่าง Chrome ที่เปิดพร้อมกันตาม config
-    concurrent_limit = cfg.get("concurrent_pages", 2)
-    sem = asyncio.Semaphore(concurrent_limit)
+    all_posts: list[dict] = []
+    total_pages = len(pages)
 
-    async def _scrape_with_sem(url):
-        async with sem:
+    # รันทีละเพจตามลำดับ เพื่อให้แสดงสถานะได้ถูกต้อง
+    for idx, page_url in enumerate(pages):
+        _update_status(page_idx=idx, total=total_pages, running=True)
+        logger.info("📍 Scraping page {}/{}: {}", idx + 1, total_pages, page_url.split("/")[-1])
+
+        try:
             loop = asyncio.get_running_loop()
-            # หน่วงเวลาสุ่ม 1.0-4.0 วินาทีก่อนเริ่มแต่ละเพจ ป้องกันเบราว์เซอร์แย่งไฟล์ Cookies และกัน FB บล็อก
             import random
+            # หน่วงเวลาสุ่ม 1.0-4.0 วินาทีก่อนเริ่มแต่ละเพจ
             await asyncio.sleep(random.uniform(1.0, 4.0))
-            return await loop.run_in_executor(
-                None, scrape_page_sync, url, keywords, scroll_pages, 
+
+            posts = await loop.run_in_executor(
+                None, scrape_page_sync, page_url, keywords, scroll_pages,
                 delay_min, delay_max, age_limit, fb_email, fb_password
             )
-
-    # สร้าง Task และรันพร้อมจัดคิว
-    tasks = [asyncio.create_task(_scrape_with_sem(url)) for url in pages]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-
-    all_posts: list[dict] = []
-    for r in results:
-        if isinstance(r, list): 
-            all_posts.extend(r)
-        else: 
-            logger.error("Page scrape exception: {}", r)
+            all_posts.extend(posts)
+        except Exception as e:
+            logger.error("Error scraping page {}: {}", page_url, e)
 
     logger.info("Scrape job complete — {} new posts total", len(all_posts))
+    _update_status(page_idx=total_pages, total=total_pages, running=False)
     return all_posts

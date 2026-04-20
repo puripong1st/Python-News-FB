@@ -14,7 +14,7 @@ from loguru import logger
 
 from config.settings import load_config, save_config
 from data.store import init_db, get_stats, get_recent_posts, get_last_health
-from scraper.scheduler import start_scheduler, stop_scheduler, run_now
+from scraper.scheduler import start_scheduler, stop_scheduler, run_now, get_status
 
 app = FastAPI(title="FB News Scraper", docs_url="/api/docs")
 
@@ -179,6 +179,11 @@ async def dashboard():
         <div class="big"><span class="badge {h_cls}">{h_lbl}</span></div>
         <div class="sub">{_ts(health.get('ts',0))}</div>
       </div>
+    </div>
+
+    <div id="status-card" class="card" style="margin-bottom:20px; border:1px solid var(--accent); background:linear-gradient(135deg, #111827 0%, #0d1526 100%);"
+         hx-get="/partials/scraper-status" hx-trigger="load, every 2s" hx-swap="innerHTML">
+      <p style="color:var(--muted); padding:20px; text-align:center;">กำลังโหลดสถานะ...</p>
     </div>
 
     <div class="grid grid-2">
@@ -424,10 +429,8 @@ async def get_logs():
         return "<div style='color:var(--muted);'>กำลังรอการสร้างไฟล์ Log...</div>"
     try:
         with open(log_path, "r", encoding="utf-8") as f:
-            # ดึงข้อมูล 50 บรรทัดล่าสุด (เพิ่มลดได้ตามต้องการ)
             lines = f.readlines()[-50:]
-        
-        # จัดรูปแบบสีให้ดูง่ายเหมือนใน CMD จริง
+
         html_lines = []
         for line in lines:
             line_html = line.strip()
@@ -439,9 +442,114 @@ async def get_logs():
                 line_html = f"<span style='color:#f59e0b'>{line_html}</span>"
             elif "DEBUG" in line:
                 line_html = f"<span style='color:var(--muted)'>{line_html}</span>"
-            
+
             html_lines.append(f"<div>{line_html}</div>")
-            
+
         return "".join(html_lines)
     except Exception as e:
         return f"<div style='color:var(--danger);'>ไม่สามารถอ่าน Log ได้: {e}</div>"
+
+
+@app.get("/partials/scraper-status", response_class=HTMLResponse)
+async def scraper_status():
+    """แสดงสถานะการรันและนับเวลาถอยหลัง"""
+    status = get_status()
+    cfg = load_config()
+    interval_min = cfg.get("check_interval_minutes", 30)
+
+    now = time.time()
+    next_run_at = status.get("next_run_at", 0)
+    countdown_sec = max(0, int(next_run_at - now)) if next_run_at else 0
+    countdown_min = countdown_sec // 60
+    countdown_sec_remain = countdown_sec % 60
+
+    running = status.get("running", False)
+    pages_scraped = status.get("pages_scraped", 0)
+    total_pages = status.get("total_pages", 0)
+
+    if running:
+        status_html = f"""
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+              <span class="pulse" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ok);"></span>
+              <span style="color:var(--ok);font-weight:700;">🔄 กำลังรัน...</span>
+            </div>
+            <div style="color:var(--text);font-size:14px;">
+              รันแล้ว {pages_scraped}/{total_pages} เพจ
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:11px;color:var(--muted);">เริ่มต้นเมื่อ</div>
+            <div style="font-size:12px;color:var(--text);">{_ts(status.get('last_run_started', 0))}</div>
+          </div>
+        </div>
+        """
+    else:
+        last_finished = status.get("last_run_finished")
+        last_posts = status.get("last_run_new_posts", 0)
+
+        if last_finished:
+            status_html = f"""
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+                  <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ok);"></span>
+                  <span style="color:var(--ok);font-weight:700;">✓ พร้อมทำงาน</span>
+                </div>
+                <div style="color:var(--muted);font-size:12px;">
+                  ครั้งล่าสุด: เจอ {last_posts} โพสใหม่ ({_ts(last_finished)})
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:11px;color:var(--muted);">⏰ รันครั้งต่อไปใน</div>
+                <div style="font-size:18px;font-weight:700;color:var(--accent2);" id="countdown">
+                  {countdown_min:02d}:{countdown_sec_remain:02d}
+                </div>
+              </div>
+            </div>
+            """
+        else:
+            status_html = f"""
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+                  <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);"></span>
+                  <span style="color:var(--accent);font-weight:700;">⏳ รอเริ่มทำงาน</span>
+                </div>
+                <div style="color:var(--muted);font-size:12px;">
+                  ยังไม่มีการรัน
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:11px;color:var(--muted);">⏰ รันครั้งต่อไปใน</div>
+                <div style="font-size:18px;font-weight:700;color:var(--accent2);" id="countdown">
+                  {countdown_min:02d}:{countdown_sec_remain:02d}
+                </div>
+              </div>
+            </div>
+            """
+
+    # Progress bar ถ้ากำลังรัน
+    progress_html = ""
+    if running and total_pages > 0:
+        pct = (pages_scraped / total_pages) * 100 if total_pages > 0 else 0
+        progress_html = f"""
+        <div style="margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:4px;">
+            <span>ความคืบหน้า</span>
+            <span>{pct:.0f}%</span>
+          </div>
+          <div style="height:6px;background:#1f2d45;border-radius:3px;overflow:hidden;">
+            <div style="width:{pct}%;height:100%;background:linear-gradient(90deg, var(--accent), var(--accent2));border-radius:3px;"></div>
+          </div>
+        </div>
+        """
+
+    return f"""<div style="padding:8px;">{status_html}{progress_html}</div>"""
+
+
+@app.get("/api/status")
+async def api_status():
+    """API endpoint สำหรับสถานะ"""
+    return JSONResponse(get_status())

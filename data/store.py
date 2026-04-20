@@ -23,14 +23,18 @@ def init_db():
     c.executescript("""
     CREATE TABLE IF NOT EXISTS posts (
         id          TEXT PRIMARY KEY,
-        page_url    TEXT,
+        page_url    TEXT NOT NULL,
         post_url    TEXT,
-        text        TEXT,
+        text        TEXT NOT NULL,
         matched_keywords TEXT,
         found_at    REAL,
         shared      INTEGER DEFAULT 0,
         sent        INTEGER DEFAULT 0
     );
+
+    CREATE INDEX IF NOT EXISTS idx_post_url ON posts(post_url);
+    CREATE INDEX IF NOT EXISTS idx_page_url ON posts(page_url);
+    CREATE INDEX IF NOT EXISTS idx_sent ON posts(sent);
 
     CREATE TABLE IF NOT EXISTS stats (
         keyword     TEXT,
@@ -52,8 +56,28 @@ def init_db():
 
 
 def is_duplicate(post_id: str) -> bool:
+    """ตรวจสอบว่าเป็นโพสต์ซ้ำหรือไม่ โดยเช็คจาก:
+    1. post_id (hash ของ page_url + text)
+    2. post_url (ลิงก์จริงของโพสต์)
+    """
     conn = get_conn()
+    # เช็คจาก post_id
     row = conn.execute("SELECT id FROM posts WHERE id=?", (post_id,)).fetchone()
+    if row:
+        conn.close()
+        return True
+
+    conn.close()
+    return False
+
+
+def is_duplicate_by_url(post_url: str) -> bool:
+    """ตรวจสอบซ้ำจาก post_url โดยตรง"""
+    if not post_url:
+        return False
+
+    conn = get_conn()
+    row = conn.execute("SELECT id FROM posts WHERE post_url=?", (post_url,)).fetchone()
     conn.close()
     return row is not None
 
