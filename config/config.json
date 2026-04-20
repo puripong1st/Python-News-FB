@@ -1,9 +1,11 @@
 {
   "pages": [
-    "https://www.facebook.com/mononewsth",
-    "https://www.facebook.com/MorningNewsTV3",
     "https://www.facebook.com/NationOnline",
-    "https://www.facebook.com/Posttoday"
+    "https://www.facebook.com/thaich8news",
+    "https://www.facebook.com/newsringside",
+    "https://www.facebook.com/MorningNewsTV3",
+    "https://www.facebook.com/Posttoday",
+    "https://www.facebook.com/mononewsth"
   ],
   "keywords": [
     "เพื่อไทย",
@@ -16,7 +18,9 @@
     "นายก",
     "จุลพันธ์",
     "#ข่าวการเมือง",
-    "#เพื่อไทย"
+    "#เพื่อไทย",
+    "บรรยิน",
+    "#ราคาทอง"
   ],
   "scroll_pages": 10,
   "max_posts_per_page": 0,

@@ -49,16 +49,22 @@ COOKIES_PATH = Path("data/fb_cookies.json")
 # ─── Helpers ────────────────────────────────────────────────────────────────
 
 def _make_post_id(page_url: str, text: str, post_url: str = "") -> str:
-    """สร้าง Unique ID สำหรับโพสต์ โดยเน้นที่ URL เพื่อป้องกันการดึงซ้ำเมื่อเวลาเปลี่ยน"""
+    """สร้าง Unique ID สำหรับโพสต์ ป้องกันการดึงข่าวซ้ำ"""
     if post_url:
-        clean_url = post_url.split("__cft__")[0].split("__tn__")[0]
-        clean_url = clean_url.rstrip("?&")
+        from urllib.parse import urlparse, parse_qs
+        parsed = urlparse(post_url)
+        # เก็บแค่ path หลัก หรือ query ที่จำเป็น
+        if "story_fbid" in parsed.query:
+            qs = parse_qs(parsed.query)
+            fbid = qs.get("story_fbid", [""])[0]
+            clean_url = f"{parsed.path}?story_fbid={fbid}"
+        else:
+            clean_url = parsed.path.rstrip("/")
         raw = f"URL::{clean_url}"
     else:
-        # กรณีหา URL ไม่เจอ ให้ใช้ข้อความโดยตัดพวกคำบอกเวลาและผู้ติดตามทิ้ง
-        clean_text = re.sub(r'\d+\s*(นาที|ชม\.|ชั่วโมง|วัน|สัปดาห์|m|h|d|K|M|แสน|หมื่น|พัน|คน)', '', text[:400], flags=re.IGNORECASE)
-        clean_text = clean_text.replace('·', '').replace(' ', '').replace('\n', '')
-        raw = f"{page_url}::{clean_text[:150]}"
+        # กรณีหา URL ไม่เจอ ให้ใช้ข้อความตัดช่องว่าง
+        clean_text = re.sub(r'\s+', '', text[:150])
+        raw = f"{page_url}::{clean_text}"
         
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
@@ -297,9 +303,10 @@ def scrape_page_sync(
             seen_ids = set()
 
             def _gather_elements():
-                els = driver.find_elements(By.CSS_SELECTOR, '[data-pagelet^="FeedUnit"], div[role="article"]')
+                # ใช้ XPath หา div role="article" ที่ไม่มีบรรพบุรุษเป็น article อีกที (กันดึงคอมเมนต์)
+                els = driver.find_elements(By.XPATH, '//div[@role="article" and not(ancestor::div[@role="article"])]')
                 if not els:
-                    els = driver.find_elements(By.CSS_SELECTOR, 'div[class*="x1yztbdb"]')
+                    els = driver.find_elements(By.CSS_SELECTOR, 'div[data-pagelet^="ProfileTimeline"] div[role="article"]')
                 return els
 
             post_elements = _gather_elements()
@@ -342,8 +349,8 @@ def scrape_page_sync(
 
                         # --- การดึงข้อความและตัดคอมเมนต์ทิ้ง ---
                         raw_text = elem.text or ""
-                        text_parts = re.split(r'\n(ถูกใจ|Like|แสดงความคิดเห็น|Comment|แชร์|Share|ส่ง|Send)\n', raw_text)
-                        text_content = text_parts[0]
+                        text_parts = re.split(r'\n(?:\d+\s*ความคิดเห็น|\d+\s*รายการที่แชร์|\d+\s*Comments?|ถูกใจ|Like|แสดงความคิดเห็น|Comment|แชร์|Share|ส่ง|Send)\b', raw_text)
+                        text_content = text_parts[0].strip()
 
                         if len(text_content) < 1:
                             continue
@@ -388,13 +395,14 @@ def scrape_page_sync(
                             continue
 
                         # Get Post URL แบบกวาดทุก A Tag เพื่อความชัวร์ 100%
+                        # Get Post URL (ดึงเฉพาะลิงก์ที่เป็นโพสต์จริงๆ)
                         post_url = ""
                         try:
                             for a in elem.find_elements(By.TAG_NAME, "a"):
                                 href = a.get_attribute("href") or ""
-                                if ("__cft__" in href or "/posts/" in href or "/videos/" in href 
-                                    or "/photos/" in href or "story_fbid" in href or "/p/" in href 
-                                    or "/reel/" in href):
+                                # ลบ __cft__ ออก เพื่อไม่ให้เผลอไปดึงลิงก์ของหน้าเพจมาแทนโพสต์
+                                if ("/posts/" in href or "/videos/" in href or "/photos/" in href 
+                                    or "story_fbid=" in href or "/p/" in href or "/reel/" in href):
                                     if "comment_id=" not in href and "reply_comment_id=" not in href:
                                         post_url = href
                                         break
