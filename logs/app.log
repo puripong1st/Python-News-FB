@@ -1,68 +1,10 @@
-2026-04-20 09:26:37.980 | INFO     | data.store:init_db:51 - Database initialised at C:\Users\Admin\Desktop\Python-News-FB\data\news.db
-2026-04-20 09:26:37.989 | INFO     | scraper.scheduler:start_scheduler:63 - Scheduler started — interval=30min
-2026-04-20 09:26:37.989 | INFO     | web.app:startup:26 - App started
-2026-04-20 09:28:14.580 | INFO     | scraper.scheduler:stop_scheduler:71 - Scheduler stopped
-2026-04-20 09:28:14.582 | INFO     | scraper.scheduler:start_scheduler:63 - Scheduler started — interval=30min
-2026-04-20 09:28:25.875 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/newsringside
-2026-04-20 09:28:28.894 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/mononewsth
-2026-04-20 09:28:46.317 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/MorningNewsTV3
-2026-04-20 09:28:50.060 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/Posttoday
-2026-04-20 09:28:50.860 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/thaich8news
-2026-04-20 09:29:05.197 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [newsringside] Found 3 post elements (initial)
-2026-04-20 09:29:08.899 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/NationOnline
-2026-04-20 09:29:17.003 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [mononewsth] Found 3 post elements (initial)
-2026-04-20 09:29:23.946 | SUCCESS  | scraper.fb_scraper:_process_elements:432 - New post found | keywords=['บรรยิน'] | url=https://www.facebook.com/mononewsth/posts/pfbid0EUVkkr8j8MKhKipYmfURbzbm2rpKeiNoSyvrEnZQ5knyYZtWXGGYrRjArR4jLHtul?__cft__[0]=AZYroZN3FAUDaKvkI2eP5P7QzPD0CmYJcCI57ZlEwLcrIotnU0N3Og_Prc3IFQPGmBIdgzLiiE66L-kcBRKz3R4tbcnAPIHwKVY7S9DxttfWEca8vFWzkg_o4dNS6OfuZdqxsLRCWTW--dzG804hIetHGA0H9Z6JfZGBe6dDoUgEEVhB4lB7DsEKjUi5P8OSITs&__tn__=%2CO%2CP-R
-2026-04-20 09:29:32.580 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [MorningNewsTV3] Found 3 post elements (initial)
-2026-04-20 09:29:33.972 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [thaich8news] Found 3 post elements (initial)
-2026-04-20 09:29:35.699 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:29:36.858 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [Posttoday] Found 3 post elements (initial)
-2026-04-20 09:29:53.826 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:29:54.482 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [NationOnline] Found 3 post elements (initial)
-2026-04-20 09:30:08.564 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:30:09.022 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:30:22.673 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:30:25.140 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:30:27.492 | INFO     | scraper.fb_scraper:run_scrape_job:515 - Scrape job complete — 1 new posts total
-2026-04-20 09:30:28.686 | SUCCESS  | webhook.sender:send_discord:82 - Discord ✓ | fc2765a346cf225b05bbeec7
-2026-04-20 09:31:15.585 | INFO     | scraper.scheduler:stop_scheduler:71 - Scheduler stopped
-2026-04-20 09:31:15.587 | INFO     | scraper.scheduler:start_scheduler:63 - Scheduler started — interval=30min
-2026-04-20 09:31:31.415 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/mononewsth
-2026-04-20 09:31:34.614 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/Posttoday
-2026-04-20 09:31:35.449 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/thaich8news
-2026-04-20 09:31:35.619 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/newsringside
-2026-04-20 09:32:13.987 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/NationOnline
-2026-04-20 09:32:14.790 | INFO     | scraper.fb_scraper:scrape_page_sync:288 - Navigating to https://www.facebook.com/MorningNewsTV3
-2026-04-20 09:33:39.178 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [thaich8news] Found 3 post elements (initial)
-2026-04-20 09:33:43.327 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [newsringside] Found 3 post elements (initial)
-2026-04-20 09:33:43.729 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [mononewsth] Found 3 post elements (initial)
-2026-04-20 09:33:44.708 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [Posttoday] Found 3 post elements (initial)
-2026-04-20 09:34:11.708 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:34:14.130 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [MorningNewsTV3] Found 3 post elements (initial)
-2026-04-20 09:34:14.889 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:34:15.143 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:34:16.403 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:34:31.859 | INFO     | scraper.fb_scraper:scrape_page_sync:313 - [NationOnline] Found 3 post elements (initial)
-2026-04-20 09:34:47.329 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:35:09.984 | INFO     | scraper.fb_scraper:scrape_page_sync:460 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 09:35:12.338 | INFO     | scraper.fb_scraper:run_scrape_job:515 - Scrape job complete — 0 new posts total
-2026-04-20 10:07:11.543 | INFO     | data.store:init_db:51 - Database initialised at C:\Users\Admin\Desktop\Python-News-FB\data\news.db
-2026-04-20 10:07:11.551 | INFO     | scraper.scheduler:start_scheduler:63 - Scheduler started — interval=30min
-2026-04-20 10:07:11.551 | INFO     | web.app:startup:26 - App started
-2026-04-20 10:08:40.816 | INFO     | scraper.fb_scraper:scrape_page_sync:291 - Navigating to https://www.facebook.com/NationOnline
-2026-04-20 10:10:54.671 | INFO     | scraper.fb_scraper:scrape_page_sync:316 - [NationOnline] Found 3 post elements (initial)
-2026-04-20 10:11:01.654 | SUCCESS  | scraper.fb_scraper:_process_elements:435 - New post found | keywords=['อนุทิน'] | url=https://www.facebook.com/reel/802710332901749/?__cft__[0]=AZZNhr5qGAQosl1pgmC9F1RPEKTMH5QrSlNKR7ivKZ-XKNHaC2EOyb33jNHrnH0GAavlztpgq6Vo9niUHaoJsQ1Su82Rb3cY1dUwGxTzaZFzYAtSh8pXNZGjmkd4IP-0EQjNXo2g2QfrE6zjsJ7_yiWAKctBk4cYuz6xU3wKv-z5O7mTiMoq5ioMb6UGIRrJU1fUEyD8Rpa2IWlG47rT5uG8&__tn__=%2CO%2CP-R
-2026-04-20 10:11:33.901 | INFO     | scraper.fb_scraper:scrape_page_sync:463 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 10:12:02.961 | INFO     | scraper.fb_scraper:scrape_page_sync:291 - Navigating to https://www.facebook.com/thaich8news
-2026-04-20 10:14:13.706 | INFO     | scraper.fb_scraper:scrape_page_sync:316 - [thaich8news] Found 3 post elements (initial)
-2026-04-20 10:14:42.894 | INFO     | scraper.fb_scraper:scrape_page_sync:463 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 10:14:58.665 | INFO     | scraper.fb_scraper:scrape_page_sync:291 - Navigating to https://www.facebook.com/newsringside
-2026-04-20 10:17:06.344 | INFO     | scraper.fb_scraper:scrape_page_sync:316 - [newsringside] Found 3 post elements (initial)
-2026-04-20 10:17:36.778 | INFO     | scraper.fb_scraper:scrape_page_sync:463 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 10:18:42.031 | INFO     | scraper.fb_scraper:scrape_page_sync:291 - Navigating to https://www.facebook.com/MorningNewsTV3
-2026-04-20 10:20:51.260 | INFO     | scraper.fb_scraper:scrape_page_sync:316 - [MorningNewsTV3] Found 3 post elements (initial)
-2026-04-20 10:21:29.199 | INFO     | scraper.fb_scraper:scrape_page_sync:463 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 10:21:49.075 | INFO     | scraper.fb_scraper:scrape_page_sync:291 - Navigating to https://www.facebook.com/Posttoday
-2026-04-20 10:24:00.946 | INFO     | scraper.fb_scraper:scrape_page_sync:316 - [Posttoday] Found 3 post elements (initial)
-2026-04-20 10:24:33.846 | INFO     | scraper.fb_scraper:scrape_page_sync:463 - Facebook loaded no new posts after 3 scrolls. Moving to next page.
-2026-04-20 10:25:21.474 | INFO     | scraper.fb_scraper:scrape_page_sync:291 - Navigating to https://www.facebook.com/mononewsth
-2026-04-20 10:27:35.594 | INFO     | scraper.fb_scraper:scrape_page_sync:316 - [mononewsth] Found 3 post elements (initial)
+2026-04-20 11:36:25.456 | INFO     | data.store:init_db:51 - Database initialised at C:\Users\Admin\Desktop\Python-News-FB\data\news.db
+2026-04-20 11:36:25.465 | INFO     | scraper.scheduler:start_scheduler:63 - Scheduler started — interval=30min
+2026-04-20 11:36:25.465 | INFO     | web.app:startup:26 - App started
+2026-04-20 11:39:24.556 | INFO     | scraper.fb_scraper:scrape_page_sync:306 - Navigating to https://www.facebook.com/NationOnline
+2026-04-20 11:41:32.767 | INFO     | scraper.fb_scraper:scrape_page_sync:331 - [NationOnline] Found 3 post elements (initial)
+2026-04-20 11:42:50.406 | INFO     | scraper.fb_scraper:scrape_page_sync:466 - Facebook loaded no new posts after 5 scrolls. Moving to next page.
+2026-04-20 11:43:05.410 | INFO     | scraper.fb_scraper:scrape_page_sync:306 - Navigating to https://www.facebook.com/thaich8news
+2026-04-20 11:45:13.297 | INFO     | scraper.fb_scraper:scrape_page_sync:331 - [thaich8news] Found 3 post elements (initial)
+2026-04-20 11:46:17.583 | INFO     | scraper.fb_scraper:scrape_page_sync:466 - Facebook loaded no new posts after 5 scrolls. Moving to next page.
+2026-04-20 11:47:14.076 | INFO     | scraper.fb_scraper:scrape_page_sync:306 - Navigating to https://www.facebook.com/newsringside

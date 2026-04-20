@@ -49,19 +49,24 @@ COOKIES_PATH = Path("data/fb_cookies.json")
 # ─── Helpers ────────────────────────────────────────────────────────────────
 
 def _make_post_id(page_url: str, text: str, post_url: str = "") -> str:
-    """สร้าง Unique ID สำหรับโพสต์ ป้องกันการดึงข่าวซ้ำ"""
+    """สร้าง Unique ID ป้องกันการดึงซ้ำแบบ 100%"""
+    import hashlib
+    import re
+    
+    # ดึงข้อความ 100 ตัวอักษรแรกมาตัดช่องว่างทิ้ง เพื่อใช้ผสมสร้าง ID
+    clean_text = re.sub(r'\s+', '', text[:100])
+    
     if post_url:
-        import re
-        # ตัดเฉพาะพารามิเตอร์ติดตามตัวที่ FB ชอบเปลี่ยนบ่อยๆ ทิ้ง แต่เก็บ ID ข่าวไว้
+        # ตัดพารามิเตอร์ขยะของ Facebook ทิ้ง
         clean_url = re.sub(r'(&|\?)(__cft__|__tn__|eav|paipv|mibextid)=[^&]*', '', post_url)
         clean_url = clean_url.rstrip("?&/")
-        raw = f"URL::{clean_url}"
-    else:
-        # กรณีหา URL ไม่เจอ ให้ใช้ข้อความตัดช่องว่าง 150 ตัวแรก
-        clean_text = re.sub(r'\s+', '', text[:150])
-        raw = f"{page_url}::{clean_text}"
         
-    import hashlib
+        # **หัวใจสำคัญ:** ผสมทั้ง URL และข้อความเข้าด้วยกัน! 
+        # ต่อให้บอทดึง URL ผิดมาซ้ำกัน แต่ข้อความข่าวต่างกัน ID ก็จะไม่ซ้ำกันแน่นอน
+        raw = f"URL::{clean_url}::TEXT::{clean_text}"
+    else:
+        raw = f"{page_url}::TEXT::{clean_text}"
+        
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
@@ -108,19 +113,29 @@ def _within_age_limit(post_time_str: str, limit_hours: int) -> bool:
     try:
         txt = (post_time_str or "").lower()
         if not txt: return True
-        if "เพิ่ง" in txt or "just" in txt: return True
-        if "นาที" in txt or "minute" in txt: return True
-        if "ชั่วโมง" in txt or "hour" in txt:
+        
+        # ถ้าเป็นโพสต์ใหม่มากๆ
+        if any(x in txt for x in ["เพิ่ง", "just", "นาที", "minute", " m "]): return True
+        
+        # ตรวจสอบชั่วโมง (รองรับ "ชม." และ "ชั่วโมง")
+        if any(x in txt for x in ["ชั่วโมง", "ชม.", "hour", " h "]):
+            import re
             m = re.search(r"(\d+)", txt)
-            if m:
-                return int(m.group(1)) <= limit_hours
+            if m: return int(m.group(1)) <= limit_hours
             return True
-        if "วัน" in txt or "day" in txt:
+            
+        # ตรวจสอบวัน
+        if any(x in txt for x in ["วัน", "day", " d "]):
+            import re
             m = re.search(r"(\d+)", txt)
-            if m:
-                return int(m.group(1)) * 24 <= limit_hours
+            if m: return int(m.group(1)) * 24 <= limit_hours
             return False
-        return True
+            
+        # กรณีขึ้นเป็นวันที่ หรือเมื่อวาน ให้ยอมผ่านไปก่อน
+        if "เมื่อวาน" in txt or "yesterday" in txt:
+            return 24 <= limit_hours
+            
+        return True # ถ้าฟอร์แมตแปลกๆ ให้ถือว่าผ่านไว้ก่อน กันพลาด
     except Exception:
         return True
 
@@ -317,48 +332,43 @@ def scrape_page_sync(
 
             def _process_elements(elems):
                 new_found = 0
-                hit_age_limit = False
-                old_posts_count = 0  # นับโพสต์เก่าติดกันเพื่อกันพลาดโพสต์ปักหมุด
+                hit_age_limit = False  # ปิดระบบตัดจบเพจ ให้มันเลื่อนหาจนกว่าจะสุดโควต้า Scroll
                 
                 for elem in elems:
                     try:
+                        # 1. กดปุ่ม 'ดูเพิ่มเติม'
                         try:
                             script = '''
                             const root = arguments[0];
                             const labels = ['ดูเพิ่มเติม','ดูต่อ','See more','อ่านต่อ','อ่านเพิ่มเติม'];
                             let clicked = 0;
-                            const nodes = root.querySelectorAll('*');
+                            const nodes = root.querySelectorAll('div[role="button"], span');
                             nodes.forEach(n => {
                                 try {
                                     const t = (n.innerText || '').trim();
-                                    for (let lbl of labels) {
-                                        if (t.includes(lbl)) {
-                                            try { n.click(); clicked++; } catch(e) { try { n.dispatchEvent(new MouseEvent('click',{bubbles:true})); clicked++; } catch(e){} }
-                                            break;
-                                        }
+                                    if (labels.includes(t)) {
+                                        n.click(); clicked++;
                                     }
                                 } catch(e) {}
                             });
                             return clicked;
                             '''
-                            try:
-                                clicked = driver.execute_script(script, elem)
-                                if clicked:
-                                    time.sleep(0.35 * int(clicked))
-                            except Exception:
-                                pass
+                            clicked = driver.execute_script(script, elem)
+                            if clicked:
+                                time.sleep(1.2)
                         except Exception:
                             pass
 
-                        # --- การดึงข้อความและตัดคอมเมนต์ทิ้ง ---
+                        # 2. ดึงข้อความและตัดคอมเมนต์ทิ้ง
                         raw_text = elem.text or ""
-                        text_parts = re.split(r'\n(?:\d+\s*ความคิดเห็น|\d+\s*รายการที่แชร์|\d+\s*Comments?|ถูกใจ|Like|แสดงความคิดเห็น|Comment|แชร์|Share|ส่ง|Send)\b', raw_text)
+                        text_parts = re.split(r'\n(?:\d+\s*ความคิดเห็น|\d+\s*รายการที่แชร์|ถูกใจ\nแสดงความคิดเห็น|Like\nComment)', raw_text)
                         text_content = text_parts[0].strip()
+                        text_content = re.split(r'\n(?:ถูกใจ|Like)\n(?:แสดงความคิดเห็น|Comment)\n(?:แชร์|Share|ส่ง|Send)', text_content)[0].strip()
 
                         if len(text_content) < 1:
                             continue
 
-                        # Check Time
+                        # 3. ตรวจสอบเวลา
                         time_str = ""
                         try:
                             time_el = elem.find_element(By.XPATH, ".//abbr|.//*[@data-utime]|.//span[contains(@id, 'jsc_')]")
@@ -366,53 +376,39 @@ def scrape_page_sync(
                         except Exception:
                             pass
                             
+                        # ถ้าเป็นโพสต์เก่า ให้แค่ 'ข้าม' โพสต์นี้ไป แต่ไม่หยุดการดึงเพจ
                         if respect_age and not _within_age_limit(time_str, age_limit_hours):
-                            logger.debug("Post skipped — older than age limit: {}", time_str)
-                            old_posts_count += 1
-                            # ถ้ายกเว้นโพสต์แรก (ปักหมุด) ต้องเจอโพสต์เก่าติดกัน 2 โพสต์ถึงจะถือว่าหมดโพสต์ใหม่จริงๆ
-                            if old_posts_count >= 2:
-                                hit_age_limit = True
                             continue
-                        else:
-                            old_posts_count = 0 # รีเซ็ตนับใหม่เมื่อเจอโพสต์ล่าสุด
 
-                        # Collect extra text
-                        try:
-                            extra_parts = []
-                            for a in elem.find_elements(By.TAG_NAME, "a"):
-                                try:
-                                    t = a.text
-                                    if t: extra_parts.append(t)
-                                except Exception: pass
-                            for im in elem.find_elements(By.TAG_NAME, "img"):
-                                try:
-                                    alt = im.get_attribute("alt") or im.get_attribute("aria-label")
-                                    if alt: extra_parts.append(alt)
-                                except Exception: pass
-                            candidate_text = text_content + " " + " ".join(extra_parts)
-                        except Exception:
-                            candidate_text = text_content
-
-                        matched = _keyword_match(candidate_text, keywords)
+                        # 4. ตรวจสอบ Keyword
+                        matched = _keyword_match(text_content, keywords)
                         if not matched:
                             continue
 
-                        # Get Post URL แบบกวาดทุก A Tag เพื่อความชัวร์ 100%
-                        # Get Post URL (ดึงเฉพาะลิงก์ที่เป็นโพสต์จริงๆ)
+                        # 5. หาลิงก์โพสต์
+                        # 5. หาลิงก์โพสต์ (ปรับให้ฉลาดขึ้น ไม่หลงไปดึงลิงก์รูปโปรไฟล์เพจ)
                         post_url = ""
                         try:
-                            for a in elem.find_elements(By.TAG_NAME, "a"):
-                                href = a.get_attribute("href") or ""
-                                # ลบ __cft__ ออก เพื่อไม่ให้เผลอไปดึงลิงก์ของหน้าเพจมาแทนโพสต์
-                                if ("/posts/" in href or "/videos/" in href or "/photos/" in href 
-                                    or "story_fbid=" in href or "/p/" in href or "/reel/" in href):
-                                    if "comment_id=" not in href and "reply_comment_id=" not in href:
-                                        post_url = href
-                                        break
+                            # วิธีที่ 1 (แม่นที่สุด): ดึงลิงก์จาก "ตัวเลขเวลา" ของโพสต์โดยตรง
+                            if time_el:
+                                time_a = time_el.find_element(By.XPATH, "ancestor::a[1]")
+                                post_url = time_a.get_attribute("href")
                         except Exception:
                             pass
+                            
+                        # วิธีที่ 2 (สำรอง): กวาดหาลิงก์ทั่วไป แต่เอาคำว่า /photos/ ออก ป้องกันดึงรูปโปรไฟล์มาซ้ำกัน
+                        if not post_url:
+                            try:
+                                for a in elem.find_elements(By.TAG_NAME, "a"):
+                                    href = a.get_attribute("href") or ""
+                                    if ("/posts/" in href or "/videos/" in href or "story_fbid=" in href 
+                                        or "/p/" in href or "/reel/" in href or "/watch" in href):
+                                        if "comment_id=" not in href and "reply_comment_id=" not in href:
+                                            post_url = href
+                                            break
+                            except Exception:
+                                pass
 
-                        # สร้าง ID โดยใช้ post_url ด้วย
                         post_id = _make_post_id(page_url, text_content, post_url)
                         
                         if post_id in seen_ids:
@@ -451,23 +447,28 @@ def scrape_page_sync(
             current_elem_count = len(post_elements)
             
             # เงื่อนไขลูปเลื่อนจอ
+            # เงื่อนไขลูปเลื่อนจอ
             while len(results) < max_per_page_effective and scroll_round < max_extra_scrolls and not hit_age_limit:
                 scroll_round += 1
-                _human_scroll(driver, 2, delay_min, delay_max)
+                # เพิ่มเวลาสุ่มให้เลื่อนจอช้าลงนิดนึง FB จะได้โหลดข้อมูลทัน
+                _human_scroll(driver, 2, delay_min + 1.0, delay_max + 2.0)
                 new_elems = _gather_elements()
                 
-                # ถ้าเลื่อนจอแล้ว Facebook ไม่ส่งข้อมูลเพิ่มให้ 3 รอบติดกัน ให้เลิกดันทุรัง (ป้องกันบอทค้าง)
+                # ถ้าเลื่อนแล้วไม่เจอโพสต์ใหม่ ให้ลองรออีก 2 วินาทีแล้วดึงซ้ำ
+                if len(new_elems) <= current_elem_count:
+                    time.sleep(2.0)
+                    new_elems = _gather_elements()
+                
+                # เปลี่ยนความอดทนจาก 3 เป็น 5 รอบ ถ้า 5 รอบติดกันไม่มีอะไรใหม่ถึงจะยอมแพ้
                 if len(new_elems) <= current_elem_count:
                     no_new_elem_count += 1
-                    if no_new_elem_count >= 3:
-                        logger.info("Facebook loaded no new posts after 3 scrolls. Moving to next page.")
+                    if no_new_elem_count >= 5:
+                        logger.info("Facebook loaded no new posts after 5 scrolls. Moving to next page.")
                         break
                 else:
                     no_new_elem_count = 0
                     
                 current_elem_count = len(new_elems)
-                logger.debug("After extra scroll {} found {} elements", scroll_round, current_elem_count)
-                
                 last_new, hit_age_limit = _process_elements(new_elems)
 
             if driver:
