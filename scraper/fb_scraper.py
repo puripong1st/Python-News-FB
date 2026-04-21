@@ -94,12 +94,12 @@ def _make_post_id(page_url: str, text: str, post_url: str = "") -> str:
     เมื่อหลายเพจแชร์ลิงก์ข่าวเดียวกัน (เช่น เพจ A และ B แชร์ลิงก์ข่าวจากแหล่งเดียวกัน)
     ถ้าใช้ post_url จะทำให้ post_id ซ้ำกัน แต่เราต้องการนับเป็นโพสต์แยกกัน per page
 
-    ใช้ text 200 ตัวแรก เพื่อแยกแยะโพสต์ที่ต่างกันได้ดีขึ้น
+    ใช้ text 1000 ตัวแรก เพื่อแยกแยะโพสต์ที่ต่างกันได้ดีขึ้น
     """
     import hashlib
 
-    # ทำความสะอาด text ก่อนสร้าง ID (ใช้ 200 ตัวอักษรแรก เพื่อความแม่นยำ)
-    clean_text = _normalize_text_for_id(text[:200])
+    # ทำความสะอาด text ก่อนสร้าง ID (ใช้ 1000 ตัวอักษรแรก เพื่อความแม่นยำ)
+    clean_text = _normalize_text_for_id(text[:1000])
 
     raw = f"PAGE::{page_url}::TEXT::{clean_text}"
 
@@ -512,9 +512,9 @@ def scrape_page_sync(
                         # 6. สร้าง post_id และตรวจสอบ duplicate (2 ชั้นเท่านั้น)
                         post_id = _make_post_id(page_url, text_content, post_url)
 
-                        # ชั้นที่ 1: เช็คจาก database ด้วย post_id (กันซ้ำข้าม session)
-                        if is_duplicate(post_id):
-                            logger.debug("Duplicate post_id (database) - skipping")
+                        # ชั้นที่ 1: เช็คจาก database ด้วย post_id หรือ post_url+page_url
+                        if is_duplicate(post_id, page_url=page_url, post_url=post_url):
+                            logger.debug("Duplicate post (database or same url+page) - skipping")
                             continue
 
                         # ชั้นที่ 2: เช็ค seen_ids (ใน session นี้)
@@ -534,7 +534,7 @@ def scrape_page_sync(
                         results.append(post)
                         new_found += 1
                         logger.success("New post #{}/{} | keywords={} | text_preview={} | url={}",
-                                      new_found, max_per_page_effective, matched,
+                                      new_found, max_per_page if max_per_page and max_per_page > 0 else 1000, matched,
                                       text_content[:100].replace('\n', ' '), post["post_url"])
 
                     except Exception as e:
@@ -547,7 +547,7 @@ def scrape_page_sync(
             last_new, hit_age_limit = _process_elements(post_elements)
 
             max_per_page_effective = max_per_page if max_per_page and max_per_page > 0 else 1000
-            max_extra_scrolls = cfg.get("extra_scroll_rounds", 10)
+            max_extra_scrolls = cfg.get("extra_scroll_rounds", 200)
             scroll_round = 0
 
             # ระบบป้องกันการค้าง

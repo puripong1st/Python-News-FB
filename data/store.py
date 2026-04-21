@@ -55,31 +55,55 @@ def init_db():
     logger.info("Database initialised at {}", DB_PATH)
 
 
-def is_duplicate(post_id: str) -> bool:
-    """ตรวจสอบว่าเป็นโพสต์ซ้ำหรือไม่ โดยเช็คจาก:
-    1. post_id (hash ของ page_url + text)
-    2. post_url (ลิงก์จริงของโพสต์)
+def is_duplicate(post_id: str, page_url: str = None, post_url: str = None) -> bool:
+    """ตรวจสอบว่าเป็นโพสต์ซ้ำหรือไม่
+
+    Logic (backwards compatible):
+    - If `post_id` exists in DB => duplicate
+    - Else if `post_url` provided and matching row exists:
+        - If `page_url` provided: match both `post_url` and `page_url`
+        - Else: match `post_url` globally
+
+    This keeps the original behaviour when callers only pass `post_id`.
     """
     conn = get_conn()
-    # เช็คจาก post_id
-    row = conn.execute("SELECT id FROM posts WHERE id=?", (post_id,)).fetchone()
-    if row:
+    try:
+        if post_id:
+            row = conn.execute("SELECT id FROM posts WHERE id=?", (post_id,)).fetchone()
+            if row:
+                return True
+
+        if post_url:
+            if page_url:
+                row = conn.execute("SELECT id FROM posts WHERE post_url=? AND page_url=?", (post_url, page_url)).fetchone()
+            else:
+                row = conn.execute("SELECT id FROM posts WHERE post_url=?", (post_url,)).fetchone()
+            return row is not None
+
+        return False
+    finally:
         conn.close()
-        return True
-
-    conn.close()
-    return False
 
 
-def is_duplicate_by_url(post_url: str) -> bool:
-    """ตรวจสอบซ้ำจาก post_url โดยตรง"""
+def is_duplicate_by_url(post_url: str, page_url: str = None) -> bool:
+    """ตรวจสอบซ้ำจาก post_url โดยตรง
+
+    If `page_url` is provided, only consider it a duplicate when both
+    `post_url` and `page_url` match an existing row. Otherwise check
+    globally by `post_url`.
+    """
     if not post_url:
         return False
 
     conn = get_conn()
-    row = conn.execute("SELECT id FROM posts WHERE post_url=?", (post_url,)).fetchone()
-    conn.close()
-    return row is not None
+    try:
+        if page_url:
+            row = conn.execute("SELECT id FROM posts WHERE post_url=? AND page_url=?", (post_url, page_url)).fetchone()
+        else:
+            row = conn.execute("SELECT id FROM posts WHERE post_url=?", (post_url,)).fetchone()
+        return row is not None
+    finally:
+        conn.close()
 
 
 def save_post(post_id: str, page_url: str, post_url: str, text: str, matched: list):
